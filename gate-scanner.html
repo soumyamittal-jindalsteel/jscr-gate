@@ -56,6 +56,7 @@ $('start').onclick = async () => {
     if (!$('v').srcObject) {
       $('v').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       await $('v').play();
+      $('note').textContent = 'Camera on. Looking for a QR… (version 2)';
       tick();
     }
   } catch (e) { $('note').textContent = 'Camera error: ' + e.message + '. Allow camera for this site and reload.'; }
@@ -63,6 +64,12 @@ $('start').onclick = async () => {
 $('edit').onclick = () => { $('scan').hidden = true; $('setup').hidden = false; };
 
 function tick() {
+  try { scanFrame(); }
+  catch (e) { $('note').textContent = typeof jsQR === 'undefined' ? 'QR reader library did not load. Try mobile data, then reload.' : 'Scan error: ' + e.message; }
+  setTimeout(tick, 80);
+}
+
+function scanFrame() {
   const v = $('v');
   if (!busy && !$('scan').hidden && v.videoWidth) {
     const s = Math.min(v.videoWidth, v.videoHeight), size = Math.min(s, 600);
@@ -75,7 +82,6 @@ function tick() {
       if (fresh) check(hit.data);
     }
   }
-  setTimeout(tick, 80);
 }
 
 function check(token) {
@@ -86,9 +92,13 @@ function check(token) {
 
 async function send() {
   show('#444', 'CHECKING…', '', '', false, false);
+  let step = 'fetch';
   try {
+    const url = $('url').value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) { step = 'url'; throw new Error(); }
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25000);
-    const res = await fetch($('url').value.trim(), { method: 'POST', body: JSON.stringify(req), signal: stop.signal });
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify(req), signal: stop.signal });
+    step = 'reply ' + res.status;
     const r = await res.json();
     clearTimeout(timer);
     const who = r.name ? r.name + '\n' + r.department + ' · ' + r.empId + '\n' + r.passNo : '';
@@ -104,7 +114,11 @@ async function send() {
     }
     if (navigator.vibrate) navigator.vibrate(r.status === 'ok' ? 100 : [200, 100, 200]);
   } catch (e) {
-    show('#8a5a00', 'NO CONNECTION', '', 'Check network and URL, then retry.', true, true);
+    const why = step === 'url' ? 'The URL must start with https://script.google.com/ and end in /exec. Tap SCAN NEXT, then Settings.'
+      : e.name === 'AbortError' ? 'No reply in 25 seconds. Check mobile data and retry.'
+      : step === 'fetch' ? 'Request blocked. In the deployment, set access to "Anyone" (no sign-in). Also check the internet.'
+      : 'Google returned a web page instead of data (' + step + '). Add Gate.gs, then deploy a NEW VERSION.';
+    show('#8a5a00', 'NOT CONNECTED', '', why, true, true);
   }
 }
 
