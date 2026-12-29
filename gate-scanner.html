@@ -13,15 +13,16 @@ video{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#
 input,button{width:100%;margin-top:10px;padding:14px;font:inherit;border:0;border-radius:8px}
 button{background:#F37021;color:#111;font-weight:800}
 #res{position:fixed;inset:0;display:flex;flex-direction:column;padding:20px;overflow:auto}
-#res div{margin:auto 0}
+#res>div:first-child{margin:auto 0}
 #title{font-size:40px;font-weight:900}
 #big{font-size:110px;font-weight:900;line-height:1.1}
 #info{font-size:20px;white-space:pre-line}
 #res button{background:#fff;font-size:26px;padding:26px;flex:none}
-#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:360px;margin:0 auto}
-#res #grid button{margin:0;padding:16px 0;font-size:28px;background:#fff;color:#111}
-#res #grid button.sel{background:#2ecc71}
-#res #grid button:disabled{background:#777;color:#ccc}
+#grid{width:100%}
+.boxes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:360px;margin:0 auto}
+#res .boxes button{margin:0;padding:16px 0;font-size:28px;background:#fff;color:#111}
+#res .boxes button.sel{background:#2ecc71}
+#res .boxes button:disabled{background:#777;color:#ccc}
 #res #admit{background:#2ecc71;margin-top:14px}
 #res #admit:disabled{opacity:.4}
 [hidden]{display:none!important}
@@ -31,7 +32,7 @@ button{background:#F37021;color:#111;font-weight:800}
 <header>JSCR New Year 2027 · Gate <span id="total"></span></header>
 <main>
   <section id="setup">
-    <input id="url" type="hidden" value="https://script.google.com/macros/s/AKfycbzZe6FylXDcJ7S68rvJkft0VDLNKP7G9c-u0DoEBczXlxtQaMGAXJwGRiWAx3iVefTH5A/exec">
+    <input id="url" type="hidden" value="https://script.google.com/macros/s/AKfycbw86n8TkSNghKVKvUY2Yekjqwg9Wx-LlXXhQFlxUkaN--ughgMcDhyq4TdYHvv5OPzGRg/exec">
     <input id="key" type="password" placeholder="Gate key">
     <button id="start">Start scanning</button>
   </section>
@@ -43,7 +44,7 @@ button{background:#F37021;color:#111;font-weight:800}
   </section>
 </main>
 <div id="res" hidden>
-  <div><p id="title"></p><p id="big"></p><p id="info"></p><div id="grid" hidden></div></div>
+  <div><p id="title"></p><p id="big"></p><p id="info"></p><div id="grid" hidden><h3 id="adH"></h3><div id="ad" class="boxes"></div><h3 id="kdH"></h3><div id="kd" class="boxes"></div></div></div>
   <button id="admit" hidden></button>
   <button id="retry">RETRY</button>
   <button id="next">SCAN NEXT</button>
@@ -53,7 +54,7 @@ button{background:#F37021;color:#111;font-weight:800}
 const $ = id => document.getElementById(id);
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } };
 const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
-let pick = 0, busy = false, last = '', seen = 0, req = null, total = 0;
+let pick = { a: 0, k: 0 }, busy = false, last = '', seen = 0, req = null, total = 0;
 $('key').value = store('key');
 
 $('start').onclick = async () => {
@@ -63,7 +64,7 @@ $('start').onclick = async () => {
     if (!$('v').srcObject) {
       $('v').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       await $('v').play();
-      $('note').textContent = 'Camera on. Looking for a QR… (version 4)';
+      $('note').textContent = 'Camera on. Looking for a QR… (version 5)';
       tick();
     }
   } catch (e) { $('note').textContent = 'Camera error: ' + e.message + '. Allow camera for this site and reload.'; }
@@ -109,13 +110,13 @@ async function send() {
     const r = await res.json();
     clearTimeout(timer);
     const who = r.name ? r.name + '\n' + r.department + ' · ' + r.empId + '\n' + r.passNo : '';
-    const tally = 'Total ' + r.count + ' · Entered ' + r.entered + ' · Remaining ' + (r.count - r.entered);
+    const tally = 'Adults: ' + r.ea + ' of ' + r.adults + ' entered\nKids: ' + r.ek + ' of ' + r.kids + ' entered';
     if (r.status === 'open') {
       show('#1f3a5f', 'SELECT GUESTS', r.count, tally + '\n' + who + (r.message ? '\n' + r.message : ''), false, true);
-      boxes(r.count, r.entered);
+      boxes(r);
     } else if (r.status === 'ok') {
-      total += r.admitted; $('total').textContent = '· ' + total + ' admitted here';
-      show('#1E7A46', 'ALLOW', r.admitted, tally + '\n' + who, false, true);
+      total += r.a + r.k; $('total').textContent = '· ' + total + ' admitted here';
+      show('#1E7A46', 'ALLOW', r.a + r.k, 'Now: ' + r.a + ' adults, ' + r.k + ' kids\n' + tally + '\n' + who, false, true);
     } else if (r.status === 'used') {
       show('#B00020', 'ALL ENTERED', r.count, tally + '\n' + who, false, true);
     } else if (r.status === 'invalid') {
@@ -133,20 +134,31 @@ async function send() {
   }
 }
 
-function boxes(count, entered) {
-  $('grid').innerHTML = '';
-  for (let i = 1; i <= count; i++) {
-    const b = document.createElement('button');
-    b.textContent = i; b.disabled = i <= entered;
-    b.onclick = () => {
-      pick = i - entered;
-      [...$('grid').children].forEach((x, j) => x.classList.toggle('sel', j >= entered && j < i));
-      $('admit').disabled = false; $('admit').textContent = 'ADMIT ' + pick;
-    };
-    $('grid').appendChild(b);
-  }
+function boxes(r) {
+  pick = { a: 0, k: 0 };
+  const update = () => {
+    const n = pick.a + pick.k;
+    $('admit').disabled = !n;
+    $('admit').textContent = n ? 'ADMIT ' + pick.a + ' adults + ' + pick.k + ' kids' : 'Tap a number';
+  };
+  const fill = (id, head, label, count, entered, key) => {
+    $(id).innerHTML = '';
+    $(head).textContent = count ? label : '';
+    for (let i = 1; i <= count; i++) {
+      const b = document.createElement('button');
+      b.textContent = i; b.disabled = i <= entered;
+      b.onclick = () => { // tap the same number again to clear
+        pick[key] = pick[key] === i - entered ? 0 : i - entered;
+        [...$(id).children].forEach((x, j) => x.classList.toggle('sel', j >= entered && j < entered + pick[key]));
+        update();
+      };
+      $(id).appendChild(b);
+    }
+  };
+  fill('ad', 'adH', 'ADULTS', r.adults, r.ea, 'a');
+  fill('kd', 'kdH', 'KIDS (10 and below)', r.kids, r.ek, 'k');
   $('grid').hidden = $('admit').hidden = false;
-  $('admit').disabled = true; $('admit').textContent = 'Tap a number';
+  update();
 }
 
 function show(color, title, big, info, retry, next) {
@@ -158,7 +170,7 @@ function show(color, title, big, info, retry, next) {
 
 $('retry').onclick = send;
 $('admit').onclick = () => {
-  req = { ...req, action: 'admit', n: pick, id: String(Date.now()) + Math.random() };
+  req = { ...req, action: 'admit', a: pick.a, k: pick.k, id: String(Date.now()) + Math.random() };
   send();
 };
 $('next').onclick = () => { $('res').hidden = true; seen = Date.now(); busy = false; $('manual').value = ''; };
