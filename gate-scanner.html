@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JSCR Gate Scanner</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#111820;color:#fff;text-align:center}
+header{padding:10px;border-bottom:4px solid #F37021;font-weight:800}
+main{max-width:480px;margin:auto;padding:12px}
+video{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#000}
+input,button{width:100%;margin-top:10px;padding:14px;font:inherit;border:0;border-radius:8px}
+button{background:#F37021;color:#111;font-weight:800}
+#res{position:fixed;inset:0;display:flex;flex-direction:column;padding:20px;overflow:auto}
+#res div{margin:auto 0}
+#title{font-size:40px;font-weight:900}
+#big{font-size:110px;font-weight:900;line-height:1.1}
+#info{font-size:20px;white-space:pre-line}
+#res button{background:#fff;font-size:26px;padding:26px;flex:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>JSCR New Year 2027 · Gate <span id="total"></span></header>
+<main>
+  <section id="setup">
+    <input id="url" placeholder="Scanner web app URL (ends in /exec)">
+    <input id="key" type="password" placeholder="Gate key">
+    <button id="start">Start scanning</button>
+  </section>
+  <section id="scan" hidden>
+    <video id="v" playsinline muted></video>
+    <p id="note">Point at the pass QR</p>
+    <input id="manual" placeholder="Hardware reader: scan here">
+    <button id="edit">Settings</button>
+  </section>
+</main>
+<div id="res" hidden>
+  <div><p id="title"></p><p id="big"></p><p id="info"></p></div>
+  <button id="retry">RETRY</button>
+  <button id="next">SCAN NEXT</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } };
+const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+let busy = false, last = '', seen = 0, req = null, total = 0;
+$('url').value = store('url'); $('key').value = store('key');
+
+$('start').onclick = async () => {
+  store('url', $('url').value.trim()); store('key', $('key').value);
+  $('setup').hidden = true; $('scan').hidden = false;
+  try {
+    if (!$('v').srcObject) {
+      $('v').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      await $('v').play();
+      tick();
+    }
+  } catch (e) { $('note').textContent = 'Camera error: ' + e.message + '. Allow camera for this site and reload.'; }
+};
+$('edit').onclick = () => { $('scan').hidden = true; $('setup').hidden = false; };
+
+function tick() {
+  const v = $('v');
+  if (!busy && !$('scan').hidden && v.videoWidth) {
+    const s = Math.min(v.videoWidth, v.videoHeight), size = Math.min(s, 600);
+    canvas.width = canvas.height = size;
+    ctx.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, size, size);
+    const hit = jsQR(ctx.getImageData(0, 0, size, size).data, size, size);
+    if (hit && hit.data) {
+      const now = Date.now(), fresh = hit.data !== last || now - seen > 1500;
+      last = hit.data; seen = now;
+      if (fresh) check(hit.data);
+    }
+  }
+  setTimeout(tick, 80);
+}
+
+function check(token) {
+  busy = true;
+  req = { key: $('key').value, token: token.trim(), id: String(Date.now()) + Math.random() };
+  send();
+}
+
+async function send() {
+  show('#444', 'CHECKING…', '', '', false, false);
+  try {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 25000);
+    const res = await fetch($('url').value.trim(), { method: 'POST', body: JSON.stringify(req), signal: stop.signal });
+    const r = await res.json();
+    clearTimeout(timer);
+    const who = r.name ? r.name + '\n' + r.department + ' · ' + r.empId + '\n' + r.passNo : '';
+    if (r.status === 'ok') {
+      total += r.count; $('total').textContent = '· ' + total + ' admitted here';
+      show('#1E7A46', 'ALLOW', r.count, who, false, true);
+    } else if (r.status === 'used') {
+      show('#B00020', 'ALREADY ENTERED', r.count, r.message + '\n' + who, false, true);
+    } else if (r.status === 'invalid') {
+      show('#B00020', 'STOP', '✕', r.message + '\n' + who, false, true);
+    } else {
+      show('#8a5a00', 'ERROR', '', r.message, true, true);
+    }
+    if (navigator.vibrate) navigator.vibrate(r.status === 'ok' ? 100 : [200, 100, 200]);
+  } catch (e) {
+    show('#8a5a00', 'NO CONNECTION', '', 'Check network and URL, then retry.', true, true);
+  }
+}
+
+function show(color, title, big, info, retry, next) {
+  $('res').style.background = color;
+  $('title').textContent = title; $('big').textContent = big; $('info').textContent = info;
+  $('retry').hidden = !retry; $('next').hidden = !next; $('res').hidden = false;
+}
+
+$('retry').onclick = send;
+$('next').onclick = () => { $('res').hidden = true; seen = Date.now(); busy = false; $('manual').value = ''; };
+$('manual').onkeydown = e => { if (e.key === 'Enter' && !busy && e.target.value.trim()) check(e.target.value); };
+</script>
+</body>
+</html>
