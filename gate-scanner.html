@@ -25,8 +25,8 @@ button{background:#F37021;color:#111;font-weight:800}
 <header>JSCR New Year 2027 · Gate <span id="total"></span></header>
 <main>
   <section id="setup">
-    <input id="url" placeholder="https://script.google.com/macros/s/AKfycbzYYcwCeDbvKwQbfhMUqea4_7SENvIFYpFb-RFTdB3g8qr1Zp7ESnRyAX2NMm0UilULtg/exec">
-    <input id="key" type="password" placeholder="1234567890">
+    <input id="url" type="hidden" value="https://script.google.com/macros/s/AKfycbzYYcwCeDbvKwQbfhMUqea4_7SENvIFYpFb-RFTdB3g8qr1Zp7ESnRyAX2NMm0UilULtg/exec">
+    <input id="key" type="password" placeholder="Gate key">
     <button id="start">Start scanning</button>
   </section>
   <section id="scan" hidden>
@@ -47,16 +47,16 @@ const $ = id => document.getElementById(id);
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } };
 const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
 let busy = false, last = '', seen = 0, req = null, total = 0;
-$('url').value = store('url'); $('key').value = store('key');
+$('key').value = store('key');
 
 $('start').onclick = async () => {
-  store('url', $('url').value.trim()); store('key', $('key').value);
+  store('key', $('key').value);
   $('setup').hidden = true; $('scan').hidden = false;
   try {
     if (!$('v').srcObject) {
       $('v').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       await $('v').play();
-      $('note').textContent = 'Camera on. Looking for a QR… (version 2)';
+      $('note').textContent = 'Camera on. Looking for a QR… (version 3)';
       tick();
     }
   } catch (e) { $('note').textContent = 'Camera error: ' + e.message + '. Allow camera for this site and reload.'; }
