@@ -18,6 +18,12 @@ button{background:#F37021;color:#111;font-weight:800}
 #big{font-size:110px;font-weight:900;line-height:1.1}
 #info{font-size:20px;white-space:pre-line}
 #res button{background:#fff;font-size:26px;padding:26px;flex:none}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:360px;margin:0 auto}
+#res #grid button{margin:0;padding:16px 0;font-size:28px;background:#fff;color:#111}
+#res #grid button.sel{background:#2ecc71}
+#res #grid button:disabled{background:#777;color:#ccc}
+#res #admit{background:#2ecc71;margin-top:14px}
+#res #admit:disabled{opacity:.4}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -25,7 +31,7 @@ button{background:#F37021;color:#111;font-weight:800}
 <header>JSCR New Year 2027 · Gate <span id="total"></span></header>
 <main>
   <section id="setup">
-    <input id="url" type="hidden" value="https://script.google.com/macros/s/AKfycbwLMMnRNKW6Z0QaAnSz8Oo0tTq2XZJk-7bWBNvmZP14uEpE4KnFqcPziOs6UF1OlHjrIA/exec">
+    <input id="url" type="hidden" value="https://script.google.com/macros/s/AKfycbzZe6FylXDcJ7S68rvJkft0VDLNKP7G9c-u0DoEBczXlxtQaMGAXJwGRiWAx3iVefTH5A/exec">
     <input id="key" type="password" placeholder="Gate key">
     <button id="start">Start scanning</button>
   </section>
@@ -37,7 +43,8 @@ button{background:#F37021;color:#111;font-weight:800}
   </section>
 </main>
 <div id="res" hidden>
-  <div><p id="title"></p><p id="big"></p><p id="info"></p></div>
+  <div><p id="title"></p><p id="big"></p><p id="info"></p><div id="grid" hidden></div></div>
+  <button id="admit" hidden></button>
   <button id="retry">RETRY</button>
   <button id="next">SCAN NEXT</button>
 </div>
@@ -46,7 +53,7 @@ button{background:#F37021;color:#111;font-weight:800}
 const $ = id => document.getElementById(id);
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } };
 const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
-let busy = false, last = '', seen = 0, req = null, total = 0;
+let pick = 0, busy = false, last = '', seen = 0, req = null, total = 0;
 $('key').value = store('key');
 
 $('start').onclick = async () => {
@@ -56,7 +63,7 @@ $('start').onclick = async () => {
     if (!$('v').srcObject) {
       $('v').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       await $('v').play();
-      $('note').textContent = 'Camera on. Looking for a QR… (version 3)';
+      $('note').textContent = 'Camera on. Looking for a QR… (version 4)';
       tick();
     }
   } catch (e) { $('note').textContent = 'Camera error: ' + e.message + '. Allow camera for this site and reload.'; }
@@ -86,7 +93,7 @@ function scanFrame() {
 
 function check(token) {
   busy = true;
-  req = { key: $('key').value, token: token.trim(), id: String(Date.now()) + Math.random() };
+  req = { key: $('key').value, token: token.trim(), action: 'scan' };
   send();
 }
 
@@ -102,17 +109,21 @@ async function send() {
     const r = await res.json();
     clearTimeout(timer);
     const who = r.name ? r.name + '\n' + r.department + ' · ' + r.empId + '\n' + r.passNo : '';
-    if (r.status === 'ok') {
-      total += r.count; $('total').textContent = '· ' + total + ' admitted here';
-      show('#1E7A46', 'ALLOW', r.count, who, false, true);
+    const tally = 'Total ' + r.count + ' · Entered ' + r.entered + ' · Remaining ' + (r.count - r.entered);
+    if (r.status === 'open') {
+      show('#1f3a5f', 'SELECT GUESTS', r.count, tally + '\n' + who + (r.message ? '\n' + r.message : ''), false, true);
+      boxes(r.count, r.entered);
+    } else if (r.status === 'ok') {
+      total += r.admitted; $('total').textContent = '· ' + total + ' admitted here';
+      show('#1E7A46', 'ALLOW', r.admitted, tally + '\n' + who, false, true);
     } else if (r.status === 'used') {
-      show('#B00020', 'ALREADY ENTERED', r.count, r.message + '\n' + who, false, true);
+      show('#B00020', 'ALL ENTERED', r.count, tally + '\n' + who, false, true);
     } else if (r.status === 'invalid') {
       show('#B00020', 'STOP', '✕', r.message + '\n' + who, false, true);
     } else {
       show('#8a5a00', 'ERROR', '', r.message, true, true);
     }
-    if (navigator.vibrate) navigator.vibrate(r.status === 'ok' ? 100 : [200, 100, 200]);
+    if (navigator.vibrate) navigator.vibrate(r.status === 'ok' || r.status === 'open' ? 100 : [200, 100, 200]);
   } catch (e) {
     const why = step === 'url' ? 'The URL must start with https://script.google.com/ and end in /exec. Tap SCAN NEXT, then Settings.'
       : e.name === 'AbortError' ? 'No reply in 25 seconds. Check mobile data and retry.'
@@ -122,13 +133,34 @@ async function send() {
   }
 }
 
+function boxes(count, entered) {
+  $('grid').innerHTML = '';
+  for (let i = 1; i <= count; i++) {
+    const b = document.createElement('button');
+    b.textContent = i; b.disabled = i <= entered;
+    b.onclick = () => {
+      pick = i - entered;
+      [...$('grid').children].forEach((x, j) => x.classList.toggle('sel', j >= entered && j < i));
+      $('admit').disabled = false; $('admit').textContent = 'ADMIT ' + pick;
+    };
+    $('grid').appendChild(b);
+  }
+  $('grid').hidden = $('admit').hidden = false;
+  $('admit').disabled = true; $('admit').textContent = 'Tap a number';
+}
+
 function show(color, title, big, info, retry, next) {
+  $('grid').hidden = $('admit').hidden = true;
   $('res').style.background = color;
   $('title').textContent = title; $('big').textContent = big; $('info').textContent = info;
   $('retry').hidden = !retry; $('next').hidden = !next; $('res').hidden = false;
 }
 
 $('retry').onclick = send;
+$('admit').onclick = () => {
+  req = { ...req, action: 'admit', n: pick, id: String(Date.now()) + Math.random() };
+  send();
+};
 $('next').onclick = () => { $('res').hidden = true; seen = Date.now(); busy = false; $('manual').value = ''; };
 $('manual').onkeydown = e => { if (e.key === 'Enter' && !busy && e.target.value.trim()) check(e.target.value); };
 </script>
